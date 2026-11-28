@@ -4,7 +4,8 @@
 # ellipse at every vertex. The ellipse axes are the eigenvectors of the metric, and its diameters are the
 # requested cell sizes h = 1/sqrt(lambda) (SCALE = 0.5). With SCALE = 1, each ellipse is the unit ball of
 # the metric (semi-axes h). The point arrays of the input are copied to the ellipses, so they can be
-# colored by any field, e.g. Mach.
+# colored by any field, e.g. Mach. Vertices where the requested vertex density 1/(h_1 h_2) is below MIN_DENSITY
+# are skipped, which hides the large ellipses far from the features of the sensor.
 #
 # If the filter fails with "module 'numpy' has no attribute 'in1d'" (ParaView builds that use NumPy 2.4 or
 # later), run "import numpy; numpy.in1d = numpy.isin" in View -> Python Shell, then delete the filter and
@@ -18,6 +19,7 @@ from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 SENSOR = "Pressure"  # sensor name as written in the output, e.g. Pressure, Mach, Total_pressure
 SCALE = 0.5          # 0.5: diameters equal to the requested sizes; 1: unit ball of the metric
 NSEG = 64            # segments per ellipse
+MIN_DENSITY = 0.0    # skip vertices whose requested vertex density 1/(h_1 h_2) is lower; 0 draws all
 
 inp = inputs[0]
 center = np.asarray(inp.Points)
@@ -37,6 +39,10 @@ else:
 
 eigval, eigvec = np.linalg.eigh(metric)
 h = 1.0 / np.sqrt(np.maximum(eigval, np.finfo(float).tiny))
+
+keep = 1.0 / (h[:, 0] * h[:, 1]) >= MIN_DENSITY
+center, h, eigvec = center[keep], h[keep], eigvec[keep]
+n = center.shape[0]
 
 # Ellipse points: center + SCALE * (h_1 cos(theta) v_1 + h_2 sin(theta) v_2).
 theta = np.linspace(0.0, 2.0 * np.pi, NSEG, endpoint=False)
@@ -62,4 +68,4 @@ if hasattr(grid, "SetLines"):  # vtkPolyData output
 else:                          # unstructured grid output (Same as Input)
     grid.SetCells(VTK_POLY_LINE, lines)
 for name in inp.PointData.keys():
-    output.PointData.append(np.repeat(np.asarray(inp.PointData[name]), NSEG, axis=0), name)
+    output.PointData.append(np.repeat(np.asarray(inp.PointData[name])[keep], NSEG, axis=0), name)
